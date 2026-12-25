@@ -1,0 +1,73 @@
+name: Deploy to Cloud Run
+
+# Tests, builds and releases the server. Database settings and API keys live on the
+# Cloud Run service itself, so nothing secret is needed here: Google trusts this
+# repository's main branch directly (Workload Identity Federation).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'pom.xml'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - '.github/workflows/deploy.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  PROJECT: bryce-media-organizer
+  REGION: us-central1
+  SERVICE: media-organizer
+  IMAGE: us-central1-docker.pkg.dev/bryce-media-organizer/app/media-organizer:${{ github.sha }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Test
+        run: mvn -B test
+
+      - name: Sign in to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/160702199191/locations/global/workloadIdentityPools/github/providers/media-organizer
+          service_account: github-deploy@bryce-media-organizer.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Build and upload
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+
+      # If the new version fails to start, Cloud Run keeps serving the old one
+      - name: Release
+        run: gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project "$PROJECT" --quiet
+
+      - name: Check it answers
+        run: |
+          url=$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" --format 'value(status.url)')
+          curl -fsS --retry 5 --retry-all-errors -X OPTIONS "$url/auth/login" \
+            -H 'Origin: https://mo.tradelens.space' \
+            -H 'Access-Control-Request-Method: POST' \
+            -H 'Access-Control-Request-Headers: content-type' \
+            -o /dev/null -w '%{http_code}\n'
