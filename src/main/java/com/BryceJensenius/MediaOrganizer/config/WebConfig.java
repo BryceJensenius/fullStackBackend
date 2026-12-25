@@ -2,6 +2,7 @@ package com.BryceJensenius.MediaOrganizer.config;
 
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,16 +22,13 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class WebConfig {
 
-    private static final List<String> ALLOWED_ORIGINS = List.of(
-        "https://www.brycejensenius.xyz",
-        "https://mo.tradelens.space",
-        "https://tradelens.space",
-        "http://localhost:3000",
-        "http://127.0.0.1:3000");
+    // Comma-separated list, overridden in production by the CORS_ALLOWED_ORIGINS environment variable
+    @Value("${CORS_ALLOWED_ORIGINS:https://www.brycejensenius.xyz,https://mo.tradelens.space,https://tradelens.space,http://localhost:3000,http://127.0.0.1:3000}")
+    private List<String> allowedOrigins;
 
     private CorsConfiguration buildCorsConfiguration() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(ALLOWED_ORIGINS);
+        configuration.setAllowedOrigins(allowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
         configuration.setExposedHeaders(List.of("*"));
@@ -55,7 +53,7 @@ public class WebConfig {
             @Override
             public void addCorsMappings(@NonNull CorsRegistry registry) {
                 registry.addMapping("/**")
-                    .allowedOrigins(ALLOWED_ORIGINS.toArray(String[]::new))
+                    .allowedOrigins(allowedOrigins.toArray(String[]::new))
                     .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                     .allowedHeaders("*")
                     .exposedHeaders("*")
