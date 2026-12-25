@@ -1,8 +1,9 @@
 name: Deploy to Cloud Run
 
-# Tests, builds and releases the server. Database settings and API keys live on the
-# Cloud Run service itself, so nothing secret is needed here: Google trusts this
-# repository's main branch directly (Workload Identity Federation).
+# Tests, builds and releases the server. The database (Neon) settings and API keys are
+# this repository's Actions secrets, and each release hands them to Cloud Run. To change
+# one, update the secret and run this workflow again. Signing in to Google needs no
+# secret: it trusts this repository's main branch directly (Workload Identity Federation).
 
 on:
   push:
@@ -61,7 +62,22 @@ jobs:
 
       # If the new version fails to start, Cloud Run keeps serving the old one
       - name: Release
-        run: gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project "$PROJECT" --quiet
+        env:
+          SPRING_DATASOURCE_URL: ${{ secrets.DB_URL }}
+          SPRING_DATASOURCE_USERNAME: ${{ secrets.DB_USERNAME }}
+          SPRING_DATASOURCE_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
+          BGG_BEARER_TOKEN: ${{ secrets.BGG_BEARER_TOKEN }}
+          CORS_ALLOWED_ORIGINS: https://mo.tradelens.space,http://localhost:3000
+        run: |
+          settings="$RUNNER_TEMP/settings.json"
+          trap 'rm -f "$settings"' EXIT
+          jq -n 'env | {SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD,
+                        OMDB_API_KEY, BGG_BEARER_TOKEN, CORS_ALLOWED_ORIGINS}' > "$settings"
+          missing=$(jq -r 'to_entries[] | select(.value == "") | .key' "$settings")
+          if [ -n "$missing" ]; then echo "::error::No secret set for:" $missing; exit 1; fi
+          gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$REGION" --project "$PROJECT" \
+            --env-vars-file "$settings" --quiet
 
       - name: Check it answers
         run: |
